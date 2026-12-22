@@ -15,11 +15,17 @@ const ALLOWED_VIDEO_CODECS = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg4"];
 // Effects the video worker can apply
 const VIDEO_TOOLS = [
   "brightness", "contrast", "saturation", "rotate", "resize",
-  "binarization", "cut", "border", "trim", "speed", "subtitles", "compress", "extract_frames",
+  "binarization", "cut", "border", "trim", "speed", "subtitles", "compress", "audio", "extract_frames",
 ];
 // Effects that only exist for video (images ignore them)
-const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "compress", "extract_frames"];
+const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "compress", "audio", "extract_frames"];
 const COMPRESSION_QUALITIES = ["high", "medium", "small"];
+const AUDIO_MODES = ["remove", "replace", "extract"];
+const AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"];
+const AUDIO_MIMES = [
+  "audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/m4a",
+  "audio/wav", "audio/x-wav", "audio/aac", "audio/ogg", "audio/flac",
+];
 
 // Effects that belong to the video they were defined on (params.imgId),
 // because their values only make sense for that video
@@ -47,6 +53,43 @@ const VIDEO_LIMITS = {
     maxHeight: 2160,
   },
 };
+const AUDIO_MAX_SIZE_MB = num("AUDIO_MAX_SIZE_MB", 50);
+
+function isAudioFile(originalname, mimetype) {
+  const ext = path.extname(originalname || "").toLowerCase();
+  return AUDIO_EXTENSIONS.includes(ext) || AUDIO_MIMES.includes((mimetype || "").toLowerCase());
+}
+
+function isAudioFilenameSafe(filename) {
+  if (typeof filename !== "string" || !filename.trim()) return false;
+  const raw = filename.trim();
+  if (raw.includes("/") || raw.includes("\\") || raw.includes("..") || path.basename(raw) !== raw) {
+    return false;
+  }
+  return AUDIO_EXTENSIONS.includes(path.extname(raw).toLowerCase());
+}
+
+async function probeAudioBuffer(buffer, originalname) {
+  const tmp = path.join(os.tmpdir(), `${uuidv4()}${path.extname(originalname || ".m4a")}`);
+  fs.writeFileSync(tmp, buffer);
+  try {
+    const data = await ffprobe(tmp);
+    const streams = data.streams || [];
+    const audio = streams.find((s) => s.codec_type === "audio");
+    if (!audio) throw new Error("The file has no audio stream");
+    const duration = parseFloat((data.format || {}).duration || audio.duration || "0");
+    return {
+      duration: Number.isFinite(duration) ? duration : 0,
+      audio_codec: audio.codec_name || null,
+      sample_rate: audio.sample_rate ? parseInt(audio.sample_rate, 10) : null,
+      channels: audio.channels ? parseInt(audio.channels, 10) : null,
+      format_name: (data.format || {}).format_name || "",
+      size_bytes: buffer.length,
+    };
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
 
 function isVideoFile(originalname, mimetype) {
   const ext = path.extname(originalname || "").toLowerCase();
@@ -214,15 +257,81 @@ function validateCompression(tools) {
   return null;
 }
 
-function validateVideoPipeline(tools) {
-  return validateFrameExtraction(tools) || validateCompression(tools);
+function validateAudio(tools) {
+  const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  const hasFrameExtraction = ordered.some((t) => t.procedure === "extract_frames");
+  const audioExtractors = ordered.filter(
+    (t) => t.procedure === "audio" && t.params && t.params.mode === "extract"
+  );
+  if (hasFrameExtraction && audioExtractors.length > 0) {
+    return "Audio extraction and frame extraction cannot be used together";
+  }
+
+  let lastRemoveIdx = null;
+  for (let i = 0; i < ordered.length; i++) {
+    const tool = ordered[i];
+    if (tool.procedure !== "audio") continue;
+    const params = tool.params;
+    if (!params || typeof params !== "object" || Array.isArray(params)) {
+      return "Audio parameters are required";
+    }
+    if (params.imgId !== undefined && params.imgId !== null) {
+      return "Audio management applies to all videos, not a single video";
+    }
+    if (!AUDIO_MODES.includes(params.mode)) {
+      return "Audio mode must be remove, replace, or extract";
+    }
+    if (params.mode === "replace") {
+      if (!isAudioFilenameSafe(params.audioFile)) {
+        return `Replace mode requires a valid uploaded audio file (${AUDIO_EXTENSIONS.join(", ")})`;
+      }
+      if (params.audioStartSeconds !== undefined && params.audioStartSeconds !== null && params.audioStartSeconds !== "") {
+        const start = Number(params.audioStartSeconds);
+        if (!Number.isFinite(start) || start < 0) {
+          return "audioStartSeconds must be a non-negative number";
+        }
+        if (params.audioEndSeconds !== undefined && params.audioEndSeconds !== null && params.audioEndSeconds !== "") {
+          const end = Number(params.audioEndSeconds);
+          if (!Number.isFinite(end) || end <= start) {
+            return "audioEndSeconds must be greater than audioStartSeconds";
+          }
+        }
+      } else if (params.audioEndSeconds !== undefined && params.audioEndSeconds !== null && params.audioEndSeconds !== "") {
+        const end = Number(params.audioEndSeconds);
+        if (!Number.isFinite(end) || end <= 0) {
+          return "audioEndSeconds must be a positive number";
+        }
+      }
+    } else if (params.mode === "remove") {
+      lastRemoveIdx = i;
+    } else if (params.mode === "extract") {
+      if (audioExtractors.length !== 1) {
+        return "Only one audio extraction tool is allowed";
+      }
+      if (i !== ordered.length - 1) {
+        return "Audio extraction must be the last tool in the pipeline";
+      }
+      if (lastRemoveIdx !== null && lastRemoveIdx < i) {
+        return "Audio extraction cannot run after audio removal";
+      }
+    }
+  }
+  return null;
 }
 
-// Newly added effects run before the terminal extractor, regardless of client position.
+function validateVideoPipeline(tools) {
+  return validateFrameExtraction(tools) || validateCompression(tools) || validateAudio(tools);
+}
+
+// Newly added effects run before a terminal extractor (extract_frames or audio extract),
+// regardless of client position.
 function insertPipelineTool(tools, tool) {
   const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-  const terminal = ordered.findIndex((item) => item.procedure === "extract_frames");
-  ordered.splice(terminal < 0 || tool.procedure === "extract_frames" ? ordered.length : terminal, 0, tool);
+  const isTerminal = (item) =>
+    item.procedure === "extract_frames" ||
+    (item.procedure === "audio" && item.params && item.params.mode === "extract");
+  const terminal = ordered.findIndex(isTerminal);
+  ordered.splice(terminal < 0 || isTerminal(tool) ? ordered.length : terminal, 0, tool);
   return ordered.map((item, position) => ({ ...(item.toObject ? item.toObject() : item), position }));
 }
 
@@ -238,10 +347,15 @@ module.exports = {
   VIDEO_TOOLS,
   VIDEO_ONLY_TOOLS,
   COMPRESSION_QUALITIES,
+  AUDIO_MODES,
+  AUDIO_EXTENSIONS,
+  AUDIO_MAX_SIZE_MB,
   isVideoFile,
   isVideoMedia,
+  isAudioFile,
   videoOutputName,
   probeVideoBuffer,
+  probeAudioBuffer,
   validateVideo,
   imageTools,
   videoPipeline,
@@ -249,6 +363,7 @@ module.exports = {
   videoOps,
   validateFrameExtraction,
   validateCompression,
+  validateAudio,
   validateVideoPipeline,
   insertPipelineTool,
 };

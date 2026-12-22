@@ -474,6 +474,22 @@ video in the project as MP4 (H.264 + AAC) in a single pass.
 
 Adapted from the compression implementation of group **PL2-G6** (see [AUTHORS.md](AUTHORS.md)).
 
+### Audio management
+
+Project-wide video audio management (`audio`) inside the `video_tool` worker (`Tools/video/audio.py`),
+supporting three modes:
+
+- **`remove`**: strips audio tracks (`-an`) without re-encoding video; succeeds cleanly if the video
+  already has no audio track.
+- **`replace`**: replaces audio with a track uploaded via `POST /:user/:project/audio` (stored in the
+  shared project `src/audio/` folder), synced to the video duration with optional start/end trim.
+- **`extract`**: terminal step that outputs an AAC `.m4a` file per video (remuxing when the source
+  is already AAC, transcoding otherwise). Fails clearly when a video has no audio track, cannot run
+  after `remove`, and is mutually exclusive with `extract_frames`.
+
+Adapted from the FFmpeg logic of group **PL3-G5** and the worker integration pattern of group
+**PL2-G4** (see [AUTHORS.md](AUTHORS.md)).
+
 ### Extract frames
 
 Choose **Extract frames**, pick either a number of evenly spaced frames (1–100) or one frame

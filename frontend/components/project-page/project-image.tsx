@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
-import { Download, Film, Trash } from "lucide-react";
+import { Download, Film, Music, Trash } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -26,7 +26,7 @@ import {
 import { useProjectInfo } from "@/providers/project-provider";
 import { useSession } from "@/providers/session-provider";
 import { useToast } from "@/hooks/use-toast";
-import { isVideo, type ProjectImage } from "@/lib/projects";
+import { isAudio, isVideo, type ProjectImage } from "@/lib/projects";
 import { useSearchParams } from "next/navigation";
 import { getErrorMessage } from "@/lib/error-messages";
 
@@ -71,7 +71,24 @@ export function ProjectImage({ image, animation = true, active = true }: ImageIt
         <ContextMenuTrigger>
           <Card className="group relative overflow-hidden size-full">
             {/* Video (player in the carousel, still thumbnail in the grid) */}
-            {isVideo(image) ? (
+            {isAudio(image) ? (
+              <div className="size-full relative bg-muted flex flex-col items-center justify-center gap-3 p-4">
+                <div className="absolute top-2 left-2 flex items-center gap-1 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
+                  <Music className="size-3" />
+                  <span>Audio</span>
+                </div>
+                <Music className="size-10 text-muted-foreground" />
+                <span className="text-xs font-medium text-center truncate max-w-full">
+                  {image.name}
+                </span>
+                <audio
+                  src={image.url}
+                  controls={!animation}
+                  preload="metadata"
+                  className={cn("w-full max-w-xs", animation && "pointer-events-none opacity-80")}
+                />
+              </div>
+            ) : isVideo(image) ? (
               <div className="size-full relative bg-black flex items-center justify-center">
                 <video
                   ref={videoRef}

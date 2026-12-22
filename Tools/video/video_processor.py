@@ -152,17 +152,35 @@ def atempo_chain(factor: float) -> str:
 
 def validate_tools(tools: list) -> None:
     extractors = [i for i, tool in enumerate(tools) if tool.get("procedure") == "extract_frames"]
+    audio_extractors = [
+        i for i, tool in enumerate(tools)
+        if tool.get("procedure") == "audio" and (tool.get("params") or {}).get("mode") == "extract"
+    ]
+    if extractors and audio_extractors:
+        from audio import InvalidAudio
+        raise InvalidAudio("Audio extraction and frame extraction cannot be used together")
     if extractors:
         from frame_extraction import InvalidExtraction, validate_params
         if extractors != [len(tools) - 1]:
             raise InvalidExtraction("Frame extraction must appear once, at the end of the pipeline")
         validate_params(tools[-1].get("params", {}))
-    for tool in tools:
+    last_remove_idx = None
+    for idx, tool in enumerate(tools):
         procedure = tool.get("procedure")
         if procedure == "compress":
             from compression import validate_params as validate_compression_params
             validate_compression_params(tool.get("params") or {})
-        elif procedure not in SUPPORTED | {"subtitles", "extract_frames", "compress"}:
+        elif procedure == "audio":
+            from audio import InvalidAudio, validate_params as validate_audio_params
+            spec = validate_audio_params(tool.get("params") or {})
+            if spec["mode"] == "remove":
+                last_remove_idx = idx
+            elif spec["mode"] == "extract":
+                if len(audio_extractors) != 1 or idx != len(tools) - 1:
+                    raise InvalidAudio("Audio extraction must appear once, at the end of the pipeline")
+                if last_remove_idx is not None and last_remove_idx < idx:
+                    raise InvalidAudio("Audio extraction cannot run after audio removal")
+        elif procedure not in SUPPORTED | {"subtitles", "extract_frames", "compress", "audio"}:
             raise UnsupportedEffect(
                 f"Effect '{procedure}' is not available for video"
             )
@@ -317,7 +335,7 @@ def process_video(input_path: str, output_path: str, tools: list,
             return extract_frames(edited, output_path, info, tools[-1].get("params", {}),
                                   lambda pct: progress_cb(70 + int(pct * 0.3)) if progress_cb else None,
                                   preview=preview)
-    if not any(t.get("procedure") in {"subtitles", "compress"} for t in tools):
+    if not any(t.get("procedure") in {"subtitles", "compress", "audio"} for t in tools):
         return _process_video(input_path, output_path, tools, progress_cb, preview)
 
     if len(tools) == 1 and tools[0].get("procedure") == "compress":
@@ -327,10 +345,17 @@ def process_video(input_path: str, output_path: str, tools: list,
             progress_cb=progress_cb, preview=preview, preview_seconds=PREVIEW_SECONDS,
         )
 
+    if len(tools) == 1 and tools[0].get("procedure") == "audio":
+        from audio import manage_audio
+        return manage_audio(
+            input_path, output_path, tools[0].get("params") or {},
+            progress_cb=progress_cb, preview=preview, preview_seconds=PREVIEW_SECONDS,
+        )
+
     stages, pending = [], []
     for tool in tools:
         proc_name = tool.get("procedure")
-        if proc_name in {"subtitles", "compress"}:
+        if proc_name in {"subtitles", "compress", "audio"}:
             # Normalize the first input to MP4/H.264 even when captioning is a no-op.
             if proc_name == "subtitles" and (pending or not stages):
                 stages.append(("effects", pending))
@@ -359,10 +384,15 @@ def process_video(input_path: str, output_path: str, tools: list,
     target = Path(output_path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     compression_meta = None
+    audio_meta = None
     with tempfile.TemporaryDirectory(prefix="captions-", dir=target.parent) as work:
         current = input_path
         for index, (kind, stage) in enumerate(stages):
-            next_path = str(Path(work) / f"stage-{index}.mp4")
+            stage_is_extract = (
+                kind == "audio" and (stage.get("params") or {}).get("mode") == "extract"
+            )
+            ext = ".m4a" if stage_is_extract else ".mp4"
+            next_path = str(Path(work) / f"stage-{index}{ext}")
 
             def progress(percent, _idx=index):
                 if progress_cb:
@@ -381,6 +411,29 @@ def process_video(input_path: str, output_path: str, tools: list,
                     preview_seconds=PREVIEW_SECONDS,
                 )
                 compression_meta = comp_info.get("compression")
+            elif kind == "audio":
+                from audio import manage_audio
+                stage_params = stage.get("params") or {}
+                replacement_path = None
+                if stage_params.get("mode") == "replace":
+                    from audio import resolve_replacement_audio
+                    replacement_path = str(
+                        resolve_replacement_audio(input_path, stage_params.get("audioFile"))
+                    )
+                aud_info = manage_audio(
+                    current,
+                    str(target.with_suffix(".m4a")) if stage_is_extract else next_path,
+                    stage_params,
+                    progress_cb=progress,
+                    preview=preview and (stage_is_extract or index == preview_stage),
+                    preview_seconds=PREVIEW_SECONDS,
+                    replacement_path=replacement_path,
+                )
+                if stage_is_extract:
+                    if progress_cb:
+                        progress_cb(100)
+                    return aud_info
+                audio_meta = aud_info.get("audio")
             else:
                 _process_video(current, next_path, stage, progress,
                                preview=preview and index == preview_stage)
@@ -389,6 +442,8 @@ def process_video(input_path: str, output_path: str, tools: list,
         result["frames"] = max(1, round(result["duration"] * result["fps"]))
         if compression_meta is not None:
             result["compression"] = compression_meta
+        if audio_meta is not None:
+            result["audio"] = audio_meta
         os.replace(current, target)
     if progress_cb:
         progress_cb(100)

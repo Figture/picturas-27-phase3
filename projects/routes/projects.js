@@ -55,10 +55,14 @@ const { requireProjectVersion } = require("../middleware/projectVersion");
 
 // Video support
 const {
+  AUDIO_EXTENSIONS,
+  AUDIO_MAX_SIZE_MB,
   isVideoFile,
   isVideoMedia,
+  isAudioFile,
   videoOutputName,
   probeVideoBuffer,
+  probeAudioBuffer,
   validateVideo,
   imageTools,
   videoPipeline,
@@ -250,9 +254,9 @@ function process_msg() {
       // a video is processed in one go by the video worker, so its reply is
       // always the last one of the chain.
       const imgTools = imageTools(project);
-      // A video worker also returns an image for extraction previews, or frames
-      // for full extraction. Neither should enter the image-effect chain.
-      const chainEnd = sourceIsVideo || type === "video" || type === "frames" || next_pos >= imgTools.length;
+      // A video worker also returns an image for extraction previews, audio for
+      // audio extraction, or frames for full extraction. None enter the image chain.
+      const chainEnd = sourceIsVideo || type === "video" || type === "audio" || type === "frames" || next_pos >= imgTools.length;
       const isLast = type == "text" || chainEnd;
 
 if (/preview/.test(msg_id) && isLast) {
@@ -324,6 +328,7 @@ if (/preview/.test(msg_id) && isLast) {
       if (p.type != "text") {
         urls.imageUrl = url;
         if (p.type === "video") urls.mediaType = "video";
+        else if (p.type === "audio") urls.mediaType = "audio";
       }
       else urls.textResults.push(url);
     }
@@ -741,7 +746,7 @@ router.get("/share/:shareId/project", requireAuth,async (req, res) => {
             _id: String(r._id),
             result_id: String(r._id),
             og_img_id: r.img_id,
-            media_type: r.type === "video" ? "video" : "image",
+            media_type: r.type === "video" ? "video" : r.type === "audio" ? "audio" : "image",
             name: r.file_name,
             url,
           });
@@ -1156,8 +1161,15 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
       if (cached) {
         // gerar URLs atuais (assinadas) a partir das keys guardadas
         const urls = { imageUrl: "", textResults: [] };
-        if (previewIsVideo && !project.tools.some((tool) => tool.procedure === "extract_frames")) {
-          urls.mediaType = "video";
+        if (previewIsVideo) {
+          const isAudioExtract = project.tools.some(
+            (tool) => tool.procedure === "audio" && tool.params?.mode === "extract"
+          );
+          if (isAudioExtract) {
+            urls.mediaType = "audio";
+          } else if (!project.tools.some((tool) => tool.procedure === "extract_frames")) {
+            urls.mediaType = "video";
+          }
         }
         if (cached.image_key) {
           const u = await get_image_public_url(ownerId, req.params.project, "preview_cache", cached.image_key);
@@ -1404,6 +1416,55 @@ router.post(
   addProjectMedia("video")
 );
 
+// Upload a replacement audio track for a project (used by the audio tool in replace mode)
+router.post(
+  "/:user/:project/audio", checkSharePermission, requireEditPermission, enforcePresenceLimit, upload.single("audio"),
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).jsonp("Audio file is required");
+      }
+      if (!isAudioFile(req.file.originalname, req.file.mimetype)) {
+        return res.status(400).jsonp(
+          `Unsupported audio format. Accepted formats: ${AUDIO_EXTENSIONS.join(", ")}`
+        );
+      }
+      if (req.file.size > AUDIO_MAX_SIZE_MB * 1024 * 1024) {
+        return res.status(400).jsonp(
+          `Audio file exceeds the ${AUDIO_MAX_SIZE_MB} MB limit`
+        );
+      }
+
+      const project = await Project.getOne(req.params.user, req.params.project);
+      if (!project) return res.status(404).jsonp("Project not found");
+
+      let meta;
+      try {
+        meta = await probeAudioBuffer(req.file.buffer, req.file.originalname);
+      } catch (err) {
+        return res.status(400).jsonp(err.message || "Unreadable or invalid audio file");
+      }
+
+      const ext = path.extname(req.file.originalname || ".m4a").toLowerCase() || ".m4a";
+      const audioFile = `${uuidv4()}${ext}`;
+      const audioDir = path.join(
+        __dirname,
+        `/../images/users/${req.params.user}/projects/${req.params.project}/src/audio`
+      );
+      fs.mkdirSync(audioDir, { recursive: true });
+      const tmpPath = path.join(audioDir, `${audioFile}.part`);
+      const finalPath = path.join(audioDir, audioFile);
+      fs.writeFileSync(tmpPath, req.file.buffer);
+      fs.renameSync(tmpPath, finalPath);
+
+      return res.status(201).jsonp({ audioFile, ...meta });
+    } catch (err) {
+      console.error("Error uploading replacement audio:", err);
+      return res.status(500).jsonp("Error storing audio file");
+    }
+  }
+);
+
 // Add new tool to a project
 router.post("/:user/:project/tool", checkSharePermission, requireEditPermission, enforcePresenceLimit, requireProjectVersion, (req, res, next) => {
   // Reject posts to tools that don't fullfil the requirements
@@ -1593,12 +1654,15 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
         const source_path = `/../images/users/${ownerId}/projects/${req.params.project}/src`;
         const result_path = `/../images/users/${ownerId}/projects/${req.params.project}/out`;
 
-        if (fs.existsSync(path.join(__dirname, source_path)))
-          fs.rmSync(path.join(__dirname, source_path), {
-            recursive: true,
-            force: true,
-          });
-
+        if (fs.existsSync(path.join(__dirname, source_path))) {
+          for (const entry of fs.readdirSync(path.join(__dirname, source_path))) {
+            if (entry === "audio") continue;
+            fs.rmSync(path.join(__dirname, source_path, entry), {
+              recursive: true,
+              force: true,
+            });
+          }
+        }
         fs.mkdirSync(path.join(__dirname, source_path), { recursive: true });
 
         if (fs.existsSync(path.join(__dirname, result_path)))

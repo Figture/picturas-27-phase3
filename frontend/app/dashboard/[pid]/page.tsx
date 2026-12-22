@@ -111,7 +111,7 @@ export default function Project({
   const projectImgs = project.data?.imgs ?? [];
   const projectVideos = projectImgs.filter((i) => isVideo(i));
   const imageToolCount = (project.data?.tools ?? []).filter(
-    (t) => !["trim", "speed", "subtitles", "compress", "extract_frames"].includes(t.procedure),
+    (t) => !["trim", "speed", "subtitles", "compress", "audio", "extract_frames"].includes(t.procedure),
   ).length;
   const totalProcessingSteps =
     imageToolCount * (projectImgs.length - projectVideos.length) + projectVideos.length;

@@ -47,6 +47,9 @@ interface ToolbarButtonProps {
   // How to find this tool in the pipeline (default: by procedure).
   // Trim uses it to match the trim of the selected video only.
   matchTool?: (t: ProjectToolResponse) => boolean;
+  // When true, prevents the dropdown from closing on focus loss / outside interaction
+  // (e.g. while a native OS file picker dialog is open).
+  keepOpenRef?: React.MutableRefObject<boolean>;
 }
 
 export function ToolbarButton({
@@ -65,6 +68,7 @@ export function ToolbarButton({
   noParams = false,
   onDefault = () => {},
   matchTool,
+  keepOpenRef,
 }: ToolbarButtonProps) {
   const isThisTool = (t: ProjectToolResponse) =>
     matchTool ? matchTool(t) : t.procedure === tool.procedure;
@@ -347,8 +351,13 @@ export function ToolbarButton({
     </Tooltip>
   );
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && keepOpenRef?.current) return;
+    setOpen(nextOpen);
+  };
+
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       {!locked && !((isPremium && session.user.type === "anonymous") || noParams) ? (
         <DropdownMenuTrigger asChild disabled={uiDisabled}>
           <div>
@@ -368,6 +377,15 @@ export function ToolbarButton({
           side="right"
           align="end"
           sideOffset={4}
+          onInteractOutside={(e) => {
+            if (keepOpenRef?.current) e.preventDefault();
+          }}
+          onFocusOutside={(e) => {
+            if (keepOpenRef?.current) e.preventDefault();
+          }}
+          onPointerDownOutside={(e) => {
+            if (keepOpenRef?.current) e.preventDefault();
+          }}
         >
 
         <DropdownMenuLabel className="text-sm p-1">{label}</DropdownMenuLabel>

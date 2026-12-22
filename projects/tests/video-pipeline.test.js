@@ -6,6 +6,7 @@ const {
   videoOps,
   unsupportedVideoTools,
   validateCompression,
+  validateAudio,
   validateVideoPipeline,
   insertPipelineTool,
 } = require('../utils/video');
@@ -61,4 +62,64 @@ test('validateCompression accepts high/medium/small and rejects invalid params o
   assert.match(validateCompression([{ position: 0, procedure: 'compress', params: null }]), /parameters/);
   assert.match(validateCompression([{ position: 0, procedure: 'compress', params: { quality: 'ultra' } }]), /high, medium, or small/);
   assert.match(validateCompression([{ position: 0, procedure: 'compress', params: { quality: 'medium', imgId: 'v1' } }]), /all videos/);
+});
+
+test('audio is video-only, project-wide, counted in videoOps, and validates modes and ordering', () => {
+  const project = {
+    imgs: [
+      { _id: 'v1', media_type: 'video' },
+      { _id: 'v2', media_type: 'video' },
+      { _id: 'img1', media_type: 'image' },
+    ],
+    tools: [
+      { position: 0, procedure: 'brightness', params: { brightness: 1.1 } },
+      { position: 1, procedure: 'audio', params: { mode: 'remove' } },
+    ],
+  };
+  assert.deepEqual(imageTools(project).map(t => t.procedure), ['brightness']);
+  assert.deepEqual(videoPipeline(project, 'v1').map(t => t.procedure), ['brightness', 'audio']);
+  assert.equal(videoOps(project), 4);
+  assert.deepEqual(unsupportedVideoTools(project), []);
+  assert.equal(validateVideoPipeline(project.tools), null);
+
+  // Valid replace
+  assert.equal(
+    validateAudio([{ position: 0, procedure: 'audio', params: { mode: 'replace', audioFile: 'song.m4a', audioStartSeconds: 1, audioEndSeconds: 5 } }]),
+    null
+  );
+  // Invalid replace (path traversal / missing file / bad extension)
+  assert.match(
+    validateAudio([{ position: 0, procedure: 'audio', params: { mode: 'replace', audioFile: '../song.m4a' } }]),
+    /valid uploaded audio file/
+  );
+  assert.match(
+    validateAudio([{ position: 0, procedure: 'audio', params: { mode: 'replace' } }]),
+    /valid uploaded audio file/
+  );
+  // Invalid imgId
+  assert.match(
+    validateAudio([{ position: 0, procedure: 'audio', params: { mode: 'remove', imgId: 'v1' } }]),
+    /all videos/
+  );
+  // extract cannot run after remove
+  assert.match(
+    validateVideoPipeline([
+      { position: 0, procedure: 'audio', params: { mode: 'remove' } },
+      { position: 1, procedure: 'audio', params: { mode: 'extract' } },
+    ]),
+    /after audio removal/
+  );
+  // extract and extract_frames are mutually exclusive
+  assert.match(
+    validateVideoPipeline([
+      { position: 0, procedure: 'audio', params: { mode: 'extract' } },
+      { position: 1, procedure: 'extract_frames', params: { mode: 'count', count: 2, format: 'png' } },
+    ]),
+    /cannot be used together/
+  );
+  // New effects insert before terminal audio extract
+  const audioExtract = { position: 0, procedure: 'audio', params: { mode: 'extract' } };
+  const brightness = { procedure: 'brightness', params: { brightness: 1.2 } };
+  const reordered = insertPipelineTool([audioExtract], brightness);
+  assert.deepEqual(reordered.map(t => [t.procedure, t.position]), [['brightness', 0], ['audio', 1]]);
 });

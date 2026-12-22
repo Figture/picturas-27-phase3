@@ -70,6 +70,12 @@ Behind the gateway:
   upscaling) inside `Tools/video/compression.py`, with `ffprobe` validation,
   duration-proportional timeout (`3 * duration + 60`), disk space check, atomic write, and
   original MP4 preservation with a warning when compression does not reduce size.
+- `audio` is video-only and project-wide (no `imgId`): supports `remove` (`-an`, succeeds
+  even without audio), `replace` (user-uploaded audio via `POST /:user/:project/audio`,
+  stored under `src/audio/<uuid>.<ext>` and synced to video duration with `atrim`/`apad`),
+  and `extract` (terminal `.m4a` AAC remux/transcode, mutually exclusive with
+  `extract_frames`, cannot follow `remove`, fails clearly when video has no audio) inside
+  `Tools/video/audio.py`.
 - `extract_frames` is video-only and project-wide, terminal and unique. It reuses the
   video worker: count (1–100) or interval, PNG/JPEG, max100 images per video. Full output
   is a frame manifest; preview is a contact sheet across the edited timeline. The

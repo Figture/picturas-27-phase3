@@ -83,6 +83,15 @@ export interface CompressToolParams {
   quality: CompressionQuality;
 }
 
+export type AudioMode = "remove" | "replace" | "extract";
+
+export interface AudioToolParams {
+  mode: AudioMode;
+  audioFile?: string;
+  audioStartSeconds?: number;
+  audioEndSeconds?: number;
+}
+
 export interface ExtractFramesParams {
   mode: "count" | "interval";
   count: number;
@@ -103,6 +112,7 @@ export type ToolParams =
   | SpeedToolParams
   | ExpandAiParams
   | CompressToolParams
+  | AudioToolParams
   | ExtractFramesParams
   | object;
 
@@ -128,5 +138,6 @@ export type ToolNames =
   | "speed"
   | "subtitles"
   | "compress"
+  | "audio"
   | "extract_frames"
   | "project";

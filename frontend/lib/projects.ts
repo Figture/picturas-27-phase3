@@ -48,17 +48,23 @@ export interface ProjectImage {
   _id: string;
   name: string;
   url: string;
-  // A project media item can be an image or a video
-  media_type?: "image" | "video";
+  // A project media item can be an image, a video, or an extracted audio track
+  media_type?: "image" | "video" | "audio";
   video?: VideoInfo;
 }
 
 export const VIDEO_EXTENSIONS = [".mp4", ".mov", ".webm"];
+export const AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"];
 
 export const isVideo = (img?: Pick<ProjectImage, "name" | "media_type">) =>
   !!img &&
   (img.media_type === "video" ||
     VIDEO_EXTENSIONS.some((ext) => img.name?.toLowerCase().endsWith(ext)));
+
+export const isAudio = (img?: Pick<ProjectImage, "name" | "media_type">) =>
+  !!img &&
+  (img.media_type === "audio" ||
+    AUDIO_EXTENSIONS.some((ext) => img.name?.toLowerCase().endsWith(ext)));
 
 export interface ProjectImageText {
   _id: string;
@@ -890,7 +896,12 @@ export const fetchProjectResults = async (
           _id: img.result_id ?? `${img.og_img_id}:${img.name}`,
           name: img.name,
           url: img.url,
-          media_type: img.type === "video" ? "video" : "image",
+          media_type:
+            img.type === "video"
+              ? "video"
+              : img.type === "audio"
+                ? "audio"
+                : "image",
         }) as ProjectImage,
     ),
     texts: texts,
@@ -1111,4 +1122,48 @@ export async function setProjectDirty({
   );
 
   return { newVersionHeader: resp.headers?.["x-project-version"] };
+}
+
+export async function uploadProjectAudio({
+  userId,
+  projectId,
+  token,
+  file,
+  ownerId,
+  shareId,
+}: {
+  userId: string;
+  projectId: string;
+  token: string;
+  file: File;
+  ownerId?: string;
+  shareId?: string;
+}): Promise<{
+  audioFile: string;
+  duration: number;
+  audio_codec: string | null;
+  size_bytes: number;
+}> {
+  const isShare = !!shareId;
+  const pathUid = isShare ? (ownerId ?? userId) : userId;
+  const query = isShare ? buildQuery({ ownerId, shareId }) : "";
+
+  const formData = new FormData();
+  formData.append("audio", file);
+
+  const resp = await api.post(
+    `/projects/${pathUid}/${projectId}/audio${query}`,
+    formData,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  );
+
+  if (!resp.data?.audioFile) {
+    throw new Error("Audio upload did not return a file reference");
+  }
+
+  return resp.data;
 }

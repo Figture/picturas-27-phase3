@@ -55,6 +55,7 @@ export function ProjectImageList({
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState<string[] | null>(null);
   const [previewIsVideo, setPreviewIsVideo] = useState<boolean>(false);
+  const [previewIsAudio, setPreviewIsAudio] = useState<boolean>(false);
 
   useEffect(() => {
     const video = previewVideoRef.current;
@@ -118,15 +119,22 @@ useEffect(() => {
           const msg_content = JSON.parse(msg) as {
             imageUrl: string;
             textResults: string[];
-            mediaType?: "video";
+            mediaType?: "video" | "audio";
           };
           const url = msg_content.imageUrl;
           const textResults = msg_content.textResults;
           // fall back to the file extension (signed URLs carry a query string)
           const path = (url ?? "").split("?")[0].toLowerCase();
+          const isAudioPreview =
+            msg_content.mediaType === "audio" ||
+            [".m4a", ".mp3", ".wav", ".aac", ".ogg", ".flac"].some((ext) =>
+              path.endsWith(ext),
+            );
+          setPreviewIsAudio(isAudioPreview);
           setPreviewIsVideo(
-            msg_content.mediaType === "video" ||
-              [".mp4", ".mov", ".webm"].some((ext) => path.endsWith(ext)),
+            !isAudioPreview &&
+              (msg_content.mediaType === "video" ||
+                [".mp4", ".mov", ".webm"].some((ext) => path.endsWith(ext))),
           );
           setPreviewImage(url);
           setPreviewText(textResults);
@@ -304,10 +312,22 @@ useEffect(() => {
       <DialogContent className="max-w-[80%] mt-4 overflow-y-scroll overflow-x-hidden">
         <DialogHeader>
           <DialogTitle>
-            {previewIsVideo ? "Video Preview (first seconds)" : "Image Preview"}
+            {previewIsAudio
+              ? "Audio Preview (first seconds)"
+              : previewIsVideo
+                ? "Video Preview (first seconds)"
+                : "Image Preview"}
           </DialogTitle>
         </DialogHeader>
         <div className="flex justify-center items-center">
+          {previewOpen && previewImage && previewIsAudio && (
+            <audio
+              src={previewImage}
+              controls
+              preload="metadata"
+              className="w-full max-w-lg my-6"
+            />
+          )}
           {previewOpen && previewImage && previewIsVideo && (
             <video
               ref={previewVideoRef}
@@ -317,7 +337,7 @@ useEffect(() => {
               className="rounded-md w-full max-h-[80vh] bg-black"
             />
           )}
-          {previewImage && !previewIsVideo && (
+          {previewImage && !previewIsVideo && !previewIsAudio && (
             <Image
               src={previewImage}
               width={500}

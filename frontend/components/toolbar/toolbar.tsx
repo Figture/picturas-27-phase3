@@ -35,6 +35,7 @@ import TrimTool from "./trim-tool";
 import SpeedTool from "./speed-tool";
 import SubtitlesTool from "./subtitles-tool";
 import CompressTool from "./compress-tool";
+import AudioTool from "./audio-tool";
 import ExtractFramesTool from "./extract-frames-tool";
 import { isVideo } from "@/lib/projects";
 
@@ -84,6 +85,7 @@ export function Toolbar() {
         <SpeedTool disabled={disabled} />
         {hasVideos && <SubtitlesTool disabled={disabled} />}
         {hasVideos && <CompressTool disabled={disabled} />}
+        {hasVideos && <AudioTool disabled={disabled} />}
         {hasVideos && <ExtractFramesTool disabled={disabled} />}
         {!hasVideos && (
           <>
