@@ -20,6 +20,7 @@ const {
   send_msg_tool,
   send_msg_client,
   send_msg_client_error,
+  send_msg_client_warning,
   send_msg_client_preview,
   send_msg_client_preview_error,
   read_msg,
@@ -63,7 +64,7 @@ const {
   videoPipeline,
   unsupportedVideoTools,
   videoOps,
-  validateFrameExtraction,
+  validateVideoPipeline,
   insertPipelineTool,
 } = require("../utils/video");
 const { persistFrameResults } = require("../utils/frameResults");
@@ -474,12 +475,22 @@ if (/preview/.test(msg_id) && isLast) {
       }
 
       // Notify only after the result is stored and the completed run is committed.
-      if (!/preview/.test(msg_id))
+      if (!/preview/.test(msg_id)) {
+        const compressionWarning = msg_content.metadata?.video?.compression?.warning;
+        if (compressionWarning) {
+          send_msg_client_warning(
+            `update-client-process-warning-${uuidv4()}`,
+            timestamp,
+            runnerId,
+            compressionWarning
+          );
+        }
         send_msg_client(
           user_msg_id,
           timestamp,
           runnerId
         );
+      }
 
       if (chainEnd) return;
 
@@ -1089,7 +1100,7 @@ router.post("/:user/:project/preview/:img", checkSharePermission, requireEditPer
         return res.status(400).jsonp("No tools selected");
       }
 
-      const pipelineError = validateFrameExtraction(project.tools);
+      const pipelineError = validateVideoPipeline(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
 
       const previewImg = project.imgs.filter((i) => i._id == req.params.img)[0];
@@ -1423,7 +1434,7 @@ router.post("/:user/:project/tool", checkSharePermission, requireEditPermission,
         .then(async (project) => {
           const tool = { procedure: req.body.procedure, params: req.body.params };
           const tools = insertPipelineTool(project.tools, tool);
-          const pipelineError = validateFrameExtraction(tools);
+          const pipelineError = validateVideoPipeline(tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
           project.tools = tools;
 
@@ -1477,7 +1488,7 @@ router.post(
       .then(async (project) => {
         if (!Array.isArray(req.body)) return res.status(400).jsonp("Tools must be an array");
         const tools = req.body.map((tool, position) => ({ ...tool, position }));
-        const pipelineError = validateFrameExtraction(tools);
+        const pipelineError = validateVideoPipeline(tools);
         if (pipelineError) return res.status(400).jsonp(pipelineError);
         project.tools = tools;
 
@@ -1543,7 +1554,7 @@ router.post("/:user/:project/process", checkSharePermission, requireEditPermissi
         return;
       }
 
-      const pipelineError = validateFrameExtraction(project.tools);
+      const pipelineError = validateVideoPipeline(project.tools);
       if (pipelineError) return res.status(400).jsonp(pipelineError);
 
       // Video
@@ -1869,7 +1880,7 @@ router.put(
             _id: prev_tool._id,
           };
 
-          const pipelineError = validateFrameExtraction(project.tools);
+          const pipelineError = validateVideoPipeline(project.tools);
           if (pipelineError) return res.status(400).jsonp(pipelineError);
 
           const updated = await Project.updateIfVersion(

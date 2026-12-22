@@ -19,6 +19,7 @@ import pytz
 from pika.exchange_type import ExchangeType
 
 import utils.env as env
+from compression import CompressionCapacityError, CompressionTimeoutError, InvalidCompression
 from effects import UnsupportedEffect
 from video_processor import InvalidSpeed, InvalidTrim, InvalidVideo, process_video
 
@@ -35,6 +36,9 @@ CODES = {
     "invalid_trim": 2003,
     "invalid_video": 2004,
     "invalid_speed": 2005,
+    "invalid_compression": 2006,
+    "compression_capacity": 2007,
+    "compression_timeout": 2008,
 }
 
 
@@ -161,6 +165,12 @@ class VideoWorker:
                 self._reply_error(msg_id, started, CODES["invalid_trim"], str(e), input_uri)
             except InvalidSpeed as e:
                 self._reply_error(msg_id, started, CODES["invalid_speed"], str(e), input_uri)
+            except InvalidCompression as e:
+                self._reply_error(msg_id, started, CODES["invalid_compression"], str(e), input_uri)
+            except CompressionCapacityError as e:
+                self._reply_error(msg_id, started, CODES["compression_capacity"], str(e), input_uri)
+            except CompressionTimeoutError as e:
+                self._reply_error(msg_id, started, CODES["compression_timeout"], str(e), input_uri)
             except InvalidVideo as e:
                 self._reply_error(msg_id, started, CODES["invalid_video"], str(e), input_uri)
             except Exception as e:  # noqa: BLE001 - any other failure is reported

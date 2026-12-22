@@ -65,6 +65,19 @@ function send_msg_client_error(msg_id, timestamp, user, error_code, error_msg) {
     send_rabbit_msg(msg, queue);
 }
 
+function send_msg_client_warning(msg_id, timestamp, user, warning_msg) {
+    const queue = queues['ws'];
+    const msg = {
+        "messageId": msg_id,
+        "timestamp": timestamp,
+        "user": user,
+        "status": "warning",
+        "warningMsg": warning_msg
+    };
+
+    send_rabbit_msg(msg, queue);
+}
+
 function send_msg_client_preview(msg_id, timestamp, user, url) {
     const queue = queues['ws'];
     const msg = {
@@ -109,4 +122,4 @@ function send_msg_project_op({ projectId, ownerId, op }) {
   send_rabbit_msg(msg, queue);
 }
 
-module.exports = { send_msg_tool, send_msg_client, send_msg_client_error, send_msg_client_preview, send_msg_client_preview_error, read_msg, send_msg_project_op };
+module.exports = { send_msg_tool, send_msg_client, send_msg_client_error, send_msg_client_warning, send_msg_client_preview, send_msg_client_preview_error, read_msg, send_msg_project_op };

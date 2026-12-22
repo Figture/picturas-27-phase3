@@ -77,6 +77,12 @@ export type ExpandAiParams = {
   guidance?: number;
 };
 
+export type CompressionQuality = "high" | "medium" | "small";
+
+export interface CompressToolParams {
+  quality: CompressionQuality;
+}
+
 export interface ExtractFramesParams {
   mode: "count" | "interval";
   count: number;
@@ -96,6 +102,7 @@ export type ToolParams =
   | TrimToolParams
   | SpeedToolParams
   | ExpandAiParams
+  | CompressToolParams
   | ExtractFramesParams
   | object;
 
@@ -120,5 +127,6 @@ export type ToolNames =
   | "trim"
   | "speed"
   | "subtitles"
+  | "compress"
   | "extract_frames"
   | "project";

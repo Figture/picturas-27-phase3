@@ -86,6 +86,10 @@ function process_msg() {
             io.to(user).emit("preview-ready", img_url);
         }
 
+        else if (/update-client-process-warning/.test(msg_id)) {
+            io.to(user).emit("process-warning", { warning_msg: msg_content.warningMsg });
+        }
+
         else if (/update-client-process/.test(msg_id)) {
 
             if (status == "error") {

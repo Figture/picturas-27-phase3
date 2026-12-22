@@ -111,7 +111,7 @@ export default function Project({
   const projectImgs = project.data?.imgs ?? [];
   const projectVideos = projectImgs.filter((i) => isVideo(i));
   const imageToolCount = (project.data?.tools ?? []).filter(
-    (t) => !["trim", "speed", "subtitles", "extract_frames"].includes(t.procedure),
+    (t) => !["trim", "speed", "subtitles", "compress", "extract_frames"].includes(t.procedure),
   ).length;
   const totalProcessingSteps =
     imageToolCount * (projectImgs.length - projectVideos.length) + projectVideos.length;
@@ -432,12 +432,21 @@ useEffect(() => {
     setVideoProgress((prev) => ({ ...prev, [payload.imgId]: payload.percent }));
   }
 
+  function onProcessWarning(payload: { warning_msg?: string }) {
+    if (ignoreUpdatesRef.current || !payload?.warning_msg) return;
+    toast({
+      title: "Video compression",
+      description: payload.warning_msg,
+    });
+  }
+
   let active = true;
 
   if (active && socket.data) {
     socket.data.on("process-update", onProcessUpdate);
     socket.data.on("process-error", onProcessError);
     socket.data.on("video-progress", onVideoProgress);
+    socket.data.on("process-warning", onProcessWarning);
   }
 
   return () => {
@@ -446,6 +455,7 @@ useEffect(() => {
       socket.data.off("process-update", onProcessUpdate);
       socket.data.off("process-error", onProcessError);
       socket.data.off("video-progress", onVideoProgress);
+      socket.data.off("process-warning", onProcessWarning);
     }
   };
 }, [

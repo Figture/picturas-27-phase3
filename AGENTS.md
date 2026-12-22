@@ -65,6 +65,11 @@ Behind the gateway:
   detects the spoken language and burns captions into the MP4. No audio/speech is a no-op.
   It runs as an ordered stage inside the existing video worker; contiguous ordinary
   effects still share one decode/encode pass. Models persist in `whisper_models`.
+- `compress` is video-only and project-wide (no `imgId`): single-pass H.264/AAC MP4
+  compression (`high` CRF 23, `medium` CRF 28, `small` CRF 32 capped at 720p without
+  upscaling) inside `Tools/video/compression.py`, with `ffprobe` validation,
+  duration-proportional timeout (`3 * duration + 60`), disk space check, atomic write, and
+  original MP4 preservation with a warning when compression does not reduce size.
 - `extract_frames` is video-only and project-wide, terminal and unique. It reuses the
   video worker: count (1–100) or interval, PNG/JPEG, max100 images per video. Full output
   is a frame manifest; preview is a contact sheet across the edited timeline. The

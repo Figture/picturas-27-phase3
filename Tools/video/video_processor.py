@@ -158,9 +158,13 @@ def validate_tools(tools: list) -> None:
             raise InvalidExtraction("Frame extraction must appear once, at the end of the pipeline")
         validate_params(tools[-1].get("params", {}))
     for tool in tools:
-        if tool.get("procedure") not in SUPPORTED | {"subtitles", "extract_frames"}:
+        procedure = tool.get("procedure")
+        if procedure == "compress":
+            from compression import validate_params as validate_compression_params
+            validate_compression_params(tool.get("params") or {})
+        elif procedure not in SUPPORTED | {"subtitles", "extract_frames", "compress"}:
             raise UnsupportedEffect(
-                f"Effect '{tool.get('procedure')}' is not available for video"
+                f"Effect '{procedure}' is not available for video"
             )
 
 
@@ -313,23 +317,32 @@ def process_video(input_path: str, output_path: str, tools: list,
             return extract_frames(edited, output_path, info, tools[-1].get("params", {}),
                                   lambda pct: progress_cb(70 + int(pct * 0.3)) if progress_cb else None,
                                   preview=preview)
-    if not any(t.get("procedure") == "subtitles" for t in tools):
+    if not any(t.get("procedure") in {"subtitles", "compress"} for t in tools):
         return _process_video(input_path, output_path, tools, progress_cb, preview)
 
-    from subtitles import caption_video
+    if len(tools) == 1 and tools[0].get("procedure") == "compress":
+        from compression import compress_video
+        return compress_video(
+            input_path, output_path, tools[0].get("params") or {},
+            progress_cb=progress_cb, preview=preview, preview_seconds=PREVIEW_SECONDS,
+        )
 
     stages, pending = [], []
     for tool in tools:
-        if tool.get("procedure") == "subtitles":
+        proc_name = tool.get("procedure")
+        if proc_name in {"subtitles", "compress"}:
             # Normalize the first input to MP4/H.264 even when captioning is a no-op.
-            if pending or not stages:
-                stages.append(pending)
+            if proc_name == "subtitles" and (pending or not stages):
+                stages.append(("effects", pending))
                 pending = []
-            stages.append(None)
+            elif pending:
+                stages.append(("effects", pending))
+                pending = []
+            stages.append((proc_name, tool))
         else:
             pending.append(tool)
     if pending:
-        stages.append(pending)
+        stages.append(("effects", pending))
 
     # A preview is the first seconds of the final timeline. Cutting the initial
     # input before a later trim/speed would discard needed frames or produce the
@@ -337,32 +350,45 @@ def process_video(input_path: str, output_path: str, tools: list,
     # temporal stage; ordinary pipelines still limit input before recognition.
     # This deliberately trades more recognition work for correct downstream cuts.
     preview_stage = max(
-        (index for index, stage in enumerate(stages)
-         if stage is not None and any(
+        (index for index, (kind, stage) in enumerate(stages)
+         if kind == "effects" and any(
              tool.get("procedure") in {"trim", "speed"} for tool in stage)),
         default=0,
     )
 
     target = Path(output_path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
+    compression_meta = None
     with tempfile.TemporaryDirectory(prefix="captions-", dir=target.parent) as work:
         current = input_path
-        for index, stage in enumerate(stages):
+        for index, (kind, stage) in enumerate(stages):
             next_path = str(Path(work) / f"stage-{index}.mp4")
 
-            def progress(percent):
+            def progress(percent, _idx=index):
                 if progress_cb:
-                    progress_cb(min(99, int((index + percent / 100) * 100 / len(stages))))
+                    progress_cb(min(99, int((_idx + percent / 100) * 100 / len(stages))))
 
             progress(0)
-            if stage is None:
+            if kind == "subtitles":
+                from subtitles import caption_video
                 caption_video(current, next_path, probe(current), progress)
+            elif kind == "compress":
+                from compression import compress_video
+                comp_info = compress_video(
+                    current, next_path, stage.get("params") or {},
+                    progress_cb=progress,
+                    preview=preview and index == preview_stage,
+                    preview_seconds=PREVIEW_SECONDS,
+                )
+                compression_meta = comp_info.get("compression")
             else:
                 _process_video(current, next_path, stage, progress,
                                preview=preview and index == preview_stage)
             current = next_path
         result = probe(current)
-        result["frames"] = round(result["duration"] * result["fps"])
+        result["frames"] = max(1, round(result["duration"] * result["fps"]))
+        if compression_meta is not None:
+            result["compression"] = compression_meta
         os.replace(current, target)
     if progress_cb:
         progress_cb(100)

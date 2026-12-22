@@ -437,8 +437,8 @@ picturas-27/
 
 ## 🎬 Video Tools
 
-Besides `trim` and `speed`, projects with videos have two project-wide, video-only tools. Both
-run inside the existing `video_tool` worker; images in the same project skip them.
+Besides `trim` and `speed`, projects with videos have three project-wide, video-only tools.
+All three run inside the existing `video_tool` worker; images in the same project skip them.
 
 ### Automatic subtitles
 
@@ -460,6 +460,19 @@ overwritten.
 
 Adapted from the Phase 1 submission of group **PL2-G5** (see [AUTHORS.md](AUTHORS.md)), which
 exported text tracks instead of burning captions into the video.
+
+### Compress video
+
+Choose **Compress video** in the toolbar, select a quality level (`high` CRF 23, `medium` CRF 28,
+or `small` CRF 32 capped at 720p without upscaling) and **Save**. **Apply** re-encodes every
+video in the project as MP4 (H.264 + AAC) in a single pass.
+
+- Validates inputs and outputs with `ffprobe`, checks available disk space before encoding,
+  enforces a duration-proportional timeout (`3 * duration + 60` s), and writes atomically.
+- If the compressed output is not smaller than an existing MP4/H.264+AAC input, the original
+  MP4 is preserved and a warning is shown to the user.
+
+Adapted from the compression implementation of group **PL2-G6** (see [AUTHORS.md](AUTHORS.md)).
 
 ### Extract frames
 

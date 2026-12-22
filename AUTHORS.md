@@ -62,6 +62,13 @@ output:
 - **PG64044** — Vítor Hugo Inácio Mina
 - **PG65418** — João Pedro Belece Bernardo
 
+## Phase 3 ideas — Group PL2-G6, 2026/2027
+
+Video compression (`compress`) was adapted from the `Tools/video_compression/` reference
+solution of group **PL2-G6** (quality presets, `ffprobe` validation, duration-proportional
+timeouts, disk space checks and atomic output) and integrated into the polymorphic `video_tool`
+worker.
+
 ## Continuation — Group PL?-?, 2026/2027
 
 That is you. Add your names here as you start working on the project:

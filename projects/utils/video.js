@@ -15,10 +15,11 @@ const ALLOWED_VIDEO_CODECS = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg4"];
 // Effects the video worker can apply
 const VIDEO_TOOLS = [
   "brightness", "contrast", "saturation", "rotate", "resize",
-  "binarization", "cut", "border", "trim", "speed", "subtitles", "extract_frames",
+  "binarization", "cut", "border", "trim", "speed", "subtitles", "compress", "extract_frames",
 ];
 // Effects that only exist for video (images ignore them)
-const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "extract_frames"];
+const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "compress", "extract_frames"];
+const COMPRESSION_QUALITIES = ["high", "medium", "small"];
 
 // Effects that belong to the video they were defined on (params.imgId),
 // because their values only make sense for that video
@@ -194,6 +195,29 @@ function validateFrameExtraction(tools) {
   return null;
 }
 
+// Validate video compression parameters (project-wide, quality in high/medium/small).
+function validateCompression(tools) {
+  const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  for (const tool of ordered) {
+    if (tool.procedure !== "compress") continue;
+    const params = tool.params;
+    if (!params || typeof params !== "object" || Array.isArray(params)) {
+      return "Compression parameters are required";
+    }
+    if (params.imgId !== undefined && params.imgId !== null) {
+      return "Compression applies to all videos, not a single video";
+    }
+    if (!COMPRESSION_QUALITIES.includes(params.quality)) {
+      return "Compression quality must be high, medium, or small";
+    }
+  }
+  return null;
+}
+
+function validateVideoPipeline(tools) {
+  return validateFrameExtraction(tools) || validateCompression(tools);
+}
+
 // Newly added effects run before the terminal extractor, regardless of client position.
 function insertPipelineTool(tools, tool) {
   const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -213,6 +237,7 @@ module.exports = {
   VIDEO_LIMITS,
   VIDEO_TOOLS,
   VIDEO_ONLY_TOOLS,
+  COMPRESSION_QUALITIES,
   isVideoFile,
   isVideoMedia,
   videoOutputName,
@@ -223,5 +248,7 @@ module.exports = {
   unsupportedVideoTools,
   videoOps,
   validateFrameExtraction,
+  validateCompression,
+  validateVideoPipeline,
   insertPipelineTool,
 };
