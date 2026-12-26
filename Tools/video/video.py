@@ -22,6 +22,12 @@ import utils.env as env
 from audio import AudioNotFoundError, AudioTimeoutError, InvalidAudio
 from compression import CompressionCapacityError, CompressionTimeoutError, InvalidCompression
 from effects import UnsupportedEffect
+from text_overlay import (
+    InvalidVideoText,
+    VideoTextCapacityError,
+    VideoTextFontError,
+    VideoTextTimeoutError,
+)
 from video_processor import InvalidSpeed, InvalidTrim, InvalidVideo, process_video
 
 EXCHANGE = "picturas"
@@ -43,6 +49,10 @@ CODES = {
     "invalid_audio": 2009,
     "audio_not_found": 2010,
     "audio_timeout": 2011,
+    "invalid_video_text": 2012,
+    "video_text_font_error": 2013,
+    "video_text_capacity": 2014,
+    "video_text_timeout": 2015,
 }
 
 
@@ -181,6 +191,14 @@ class VideoWorker:
                 self._reply_error(msg_id, started, CODES["audio_not_found"], str(e), input_uri)
             except AudioTimeoutError as e:
                 self._reply_error(msg_id, started, CODES["audio_timeout"], str(e), input_uri)
+            except InvalidVideoText as e:
+                self._reply_error(msg_id, started, CODES["invalid_video_text"], str(e), input_uri)
+            except VideoTextFontError as e:
+                self._reply_error(msg_id, started, CODES["video_text_font_error"], str(e), input_uri)
+            except VideoTextCapacityError as e:
+                self._reply_error(msg_id, started, CODES["video_text_capacity"], str(e), input_uri)
+            except VideoTextTimeoutError as e:
+                self._reply_error(msg_id, started, CODES["video_text_timeout"], str(e), input_uri)
             except InvalidVideo as e:
                 self._reply_error(msg_id, started, CODES["invalid_video"], str(e), input_uri)
             except Exception as e:  # noqa: BLE001 - any other failure is reported

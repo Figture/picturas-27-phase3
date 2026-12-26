@@ -62,7 +62,7 @@ output:
 - **PG64044** — Vítor Hugo Inácio Mina
 - **PG65418** — João Pedro Belece Bernardo
 
-## Phase 3 ideas — Groups PL2-G6, PL3-G5 and PL2-G4, 2026/2027
+## Phase 3 ideas — Groups PL2-G6, PL3-G5, PL2-G4 and PL3-G7, 2026/2027
 
 Video compression (`compress`) was adapted from the `Tools/video_compression/` reference
 solution of group **PL2-G6** (quality presets, `ffprobe` validation, duration-proportional
@@ -73,6 +73,10 @@ Video audio management (`audio`: `remove`, `replace`, `extract`) was adapted fro
 logic of group **PL3-G5** (`Tools/video_audio/video_audio.py`) and the worker integration
 pattern of group **PL2-G4** (`Tools/video/ops/remove_audio.py`), integrated into the
 polymorphic `video_tool` worker.
+
+Video text overlay (`video_text`: `hardcode` ASS/`libass` and `softsub` SRT/`mov_text`) was
+adapted from the `text()` operation and ASS/SRT helpers of group **PL3-G7**
+(`Tools/video/operations.py`), integrated into the polymorphic `video_tool` worker.
 
 ## Continuation — Group PL?-?, 2026/2027
 

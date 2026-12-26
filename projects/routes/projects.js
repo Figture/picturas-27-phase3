@@ -490,6 +490,15 @@ if (/preview/.test(msg_id) && isLast) {
             compressionWarning
           );
         }
+        const textOverlayWarning = msg_content.metadata?.video?.text_overlay?.warning;
+        if (textOverlayWarning) {
+          send_msg_client_warning(
+            `update-client-process-warning-${uuidv4()}`,
+            timestamp,
+            runnerId,
+            textOverlayWarning
+          );
+        }
         send_msg_client(
           user_msg_id,
           timestamp,

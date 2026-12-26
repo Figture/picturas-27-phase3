@@ -490,6 +490,22 @@ supporting three modes:
 Adapted from the FFmpeg logic of group **PL3-G5** and the worker integration pattern of group
 **PL2-G4** (see [AUTHORS.md](AUTHORS.md)).
 
+### Video text overlay
+
+Choose **Overlay text** in the toolbar, select **`hardcode`** (burns styled UTF-8 text into video
+frames via ASS/`libass` with color, resolution-scaled size, position, font and bold) or
+**`softsub`** (embeds a selectable SRT/`mov_text` subtitle track with `language=por` into the MP4),
+add one or more text blocks with valid `0 <= start < end <= duration` intervals, and **Save**.
+
+- Preserves the original audio track (`-c:a copy`), validates UTF-8 text and block intervals,
+  enforces duration-proportional timeouts (`3 * duration + 60` s), checks disk space, writes
+  atomically, and ships `fontconfig` + DejaVu/Noto fallback fonts in the worker image.
+- Applies to all videos in the project (images skip it) and is inserted automatically before
+  terminal steps (`extract_frames`, `audio` in `extract` mode).
+
+Adapted from the `text()` operation and ASS/SRT helpers of group **PL3-G7** (see
+[AUTHORS.md](AUTHORS.md)).
+
 ### Extract frames
 
 Choose **Extract frames**, pick either a number of evenly spaced frames (1–100) or one frame

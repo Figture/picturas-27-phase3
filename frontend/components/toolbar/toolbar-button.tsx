@@ -50,6 +50,8 @@ interface ToolbarButtonProps {
   // When true, prevents the dropdown from closing on focus loss / outside interaction
   // (e.g. while a native OS file picker dialog is open).
   keepOpenRef?: React.MutableRefObject<boolean>;
+  // Optional width/layout classes for DropdownMenuContent.
+  contentClassName?: string;
 }
 
 export function ToolbarButton({
@@ -69,6 +71,7 @@ export function ToolbarButton({
   onDefault = () => {},
   matchTool,
   keepOpenRef,
+  contentClassName,
 }: ToolbarButtonProps) {
   const isThisTool = (t: ProjectToolResponse) =>
     matchTool ? matchTool(t) : t.procedure === tool.procedure;
@@ -373,7 +376,7 @@ export function ToolbarButton({
 
       {!locked && (
         <DropdownMenuContent
-          className="w-[--radix-dropdown-menu-trigger-width] min-w-64 rounded-lg"
+          className={`rounded-lg ${contentClassName ?? "w-[--radix-dropdown-menu-trigger-width] min-w-64"}`}
           side="right"
           align="end"
           sideOffset={4}

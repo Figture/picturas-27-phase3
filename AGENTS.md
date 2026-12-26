@@ -76,6 +76,12 @@ Behind the gateway:
   and `extract` (terminal `.m4a` AAC remux/transcode, mutually exclusive with
   `extract_frames`, cannot follow `remove`, fails clearly when video has no audio) inside
   `Tools/video/audio.py`.
+- `video_text` is video-only and project-wide (no `imgId`): supports one or more UTF-8 text
+  blocks in `hardcode` (ASS/`libass` burned captions with color, resolution-scaled size,
+  position, font and bold) and `softsub` (selectable `mov_text` SRT track with `language=por`)
+  inside `Tools/video/text_overlay.py`, keeping original audio (`-c:a copy`), with `fontconfig`
+  + DejaVu/Noto fallback fonts in `Tools/video/Dockerfile`, duration-proportional timeout
+  (`3 * duration + 60`), disk space check, atomic write, and font fallback warnings.
 - `extract_frames` is video-only and project-wide, terminal and unique. It reuses the
   video worker: count (1–100) or interval, PNG/JPEG, max100 images per video. Full output
   is a frame manifest; preview is a contact sheet across the edited timeline. The

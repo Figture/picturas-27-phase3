@@ -15,11 +15,20 @@ const ALLOWED_VIDEO_CODECS = ["h264", "hevc", "vp8", "vp9", "av1", "mpeg4"];
 // Effects the video worker can apply
 const VIDEO_TOOLS = [
   "brightness", "contrast", "saturation", "rotate", "resize",
-  "binarization", "cut", "border", "trim", "speed", "subtitles", "compress", "audio", "extract_frames",
+  "binarization", "cut", "border", "trim", "speed", "subtitles", "compress", "audio", "video_text", "extract_frames",
 ];
 // Effects that only exist for video (images ignore them)
-const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "compress", "audio", "extract_frames"];
+const VIDEO_ONLY_TOOLS = ["trim", "speed", "subtitles", "compress", "audio", "video_text", "extract_frames"];
 const COMPRESSION_QUALITIES = ["high", "medium", "small"];
+const VIDEO_TEXT_MODES = ["hardcode", "softsub"];
+const VIDEO_TEXT_FONTS = [
+  "DejaVu Sans",
+  "Noto Sans",
+  "Noto Serif",
+  "Liberation Sans",
+  "Liberation Serif",
+];
+const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 const AUDIO_MODES = ["remove", "replace", "extract"];
 const AUDIO_EXTENSIONS = [".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac"];
 const AUDIO_MIMES = [
@@ -319,8 +328,83 @@ function validateAudio(tools) {
   return null;
 }
 
+function validateVideoText(tools) {
+  const ordered = [...(tools || [])].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+  for (const tool of ordered) {
+    if (tool.procedure !== "video_text") continue;
+    const params = tool.params;
+    if (!params || typeof params !== "object" || Array.isArray(params)) {
+      return "Text overlay parameters are required";
+    }
+    if (params.imgId !== undefined && params.imgId !== null) {
+      return "Text overlay applies to all videos, not a single video";
+    }
+    const mode = params.mode ?? "hardcode";
+    if (!VIDEO_TEXT_MODES.includes(mode)) {
+      return "Text overlay mode must be hardcode or softsub";
+    }
+    if (!Array.isArray(params.blocks) || params.blocks.length === 0) {
+      return "Text overlay requires at least one text block";
+    }
+    for (let i = 0; i < params.blocks.length; i++) {
+      const block = params.blocks[i];
+      if (!block || typeof block !== "object" || Array.isArray(block)) {
+        return `Text block #${i + 1} must be an object`;
+      }
+      if (typeof block.text !== "string" || block.text.includes("\0")) {
+        return `Text block #${i + 1} must have a valid UTF-8 text string`;
+      }
+      if (Buffer.from(block.text, "utf8").toString("utf8") !== block.text) {
+        return `Text block #${i + 1} contains invalid UTF-8 characters`;
+      }
+      if (!block.text.trim()) {
+        return `Text block #${i + 1} cannot be empty`;
+      }
+      const start = Number(block.start);
+      const end = Number(block.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) {
+        return `Text block #${i + 1} must have valid times with 0 <= start < end`;
+      }
+      if (block.color !== undefined && block.color !== null && block.color !== "") {
+        if (typeof block.color !== "string" || !HEX_COLOR_RE.test(block.color)) {
+          return `Text block #${i + 1} color must be a #RRGGBB hex string`;
+        }
+      }
+      if (block.size !== undefined && block.size !== null) {
+        const size = Number(block.size);
+        if (!Number.isFinite(size) || size < 0.01 || size > 0.5) {
+          return `Text block #${i + 1} size must be between 0.01 and 0.5`;
+        }
+      }
+      if (block.x !== undefined && block.x !== null) {
+        const x = Number(block.x);
+        if (!Number.isFinite(x) || x < 0 || x > 1) {
+          return `Text block #${i + 1} x position must be between 0 and 1`;
+        }
+      }
+      if (block.y !== undefined && block.y !== null) {
+        const y = Number(block.y);
+        if (!Number.isFinite(y) || y < 0 || y > 1) {
+          return `Text block #${i + 1} y position must be between 0 and 1`;
+        }
+      }
+      if (block.font !== undefined && block.font !== null && block.font !== "") {
+        if (!VIDEO_TEXT_FONTS.includes(block.font)) {
+          return `Text block #${i + 1} font must be one of: ${VIDEO_TEXT_FONTS.join(", ")}`;
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function validateVideoPipeline(tools) {
-  return validateFrameExtraction(tools) || validateCompression(tools) || validateAudio(tools);
+  return (
+    validateFrameExtraction(tools) ||
+    validateCompression(tools) ||
+    validateAudio(tools) ||
+    validateVideoText(tools)
+  );
 }
 
 // Newly added effects run before a terminal extractor (extract_frames or audio extract),
@@ -350,6 +434,8 @@ module.exports = {
   AUDIO_MODES,
   AUDIO_EXTENSIONS,
   AUDIO_MAX_SIZE_MB,
+  VIDEO_TEXT_MODES,
+  VIDEO_TEXT_FONTS,
   isVideoFile,
   isVideoMedia,
   isAudioFile,
@@ -364,6 +450,7 @@ module.exports = {
   validateFrameExtraction,
   validateCompression,
   validateAudio,
+  validateVideoText,
   validateVideoPipeline,
   insertPipelineTool,
 };

@@ -7,6 +7,7 @@ const {
   unsupportedVideoTools,
   validateCompression,
   validateAudio,
+  validateVideoText,
   validateVideoPipeline,
   insertPipelineTool,
 } = require('../utils/video');
@@ -122,4 +123,59 @@ test('audio is video-only, project-wide, counted in videoOps, and validates mode
   const brightness = { procedure: 'brightness', params: { brightness: 1.2 } };
   const reordered = insertPipelineTool([audioExtract], brightness);
   assert.deepEqual(reordered.map(t => [t.procedure, t.position]), [['brightness', 0], ['audio', 1]]);
+});
+
+test('video_text is video-only, project-wide, counted in videoOps, validates UTF-8/blocks, and inserts before terminal steps', () => {
+  const validBlock = {
+    text: 'Olá, PictuRAS! Çãõ €',
+    start: 0,
+    end: 2.5,
+    color: '#FFD700',
+    size: 0.06,
+    x: 0.5,
+    y: 0.85,
+    font: 'DejaVu Sans',
+    bold: true,
+  };
+  const textTool = { procedure: 'video_text', params: { mode: 'hardcode', blocks: [validBlock] } };
+  const extractFrames = { position: 0, procedure: 'extract_frames', params: { mode: 'count', count: 4, format: 'png' } };
+  const extractAudio = { position: 0, procedure: 'audio', params: { mode: 'extract' } };
+
+  assert.deepEqual(
+    insertPipelineTool([extractFrames], textTool).map(t => [t.procedure, t.position]),
+    [['video_text', 0], ['extract_frames', 1]]
+  );
+  assert.deepEqual(
+    insertPipelineTool([extractAudio], textTool).map(t => [t.procedure, t.position]),
+    [['video_text', 0], ['audio', 1]]
+  );
+
+  const project = {
+    imgs: [
+      { _id: 'v1', media_type: 'video' },
+      { _id: 'v2', media_type: 'video' },
+      { _id: 'img1', media_type: 'image' },
+    ],
+    tools: [
+      { position: 0, procedure: 'brightness', params: { brightness: 1.1 } },
+      { position: 1, ...textTool },
+    ],
+  };
+  assert.deepEqual(imageTools(project).map(t => t.procedure), ['brightness']);
+  assert.deepEqual(videoPipeline(project, 'v1').map(t => t.procedure), ['brightness', 'video_text']);
+  assert.deepEqual(videoPipeline(project, 'v2').map(t => t.procedure), ['brightness', 'video_text']);
+  assert.equal(videoOps(project), 4);
+  assert.deepEqual(unsupportedVideoTools(project), []);
+  assert.equal(validateVideoPipeline(project.tools), null);
+
+  assert.equal(validateVideoText([{ procedure: 'video_text', params: { mode: 'softsub', blocks: [validBlock] } }]), null);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: null }]), /parameters/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'burn', blocks: [validBlock] } }]), /hardcode or softsub/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', imgId: 'v1', blocks: [validBlock] } }]), /all videos/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [] } }]), /at least one/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [{ ...validBlock, text: '   ' }] } }]), /empty/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [{ ...validBlock, text: 'bad\uD800' }] } }]), /UTF-8/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [{ ...validBlock, start: 3, end: 2 }] } }]), /0 <= start < end/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [{ ...validBlock, color: 'yellow' }] } }]), /#RRGGBB/);
+  assert.match(validateVideoText([{ procedure: 'video_text', params: { mode: 'hardcode', blocks: [{ ...validBlock, font: 'Unknown' }] } }]), /font/);
 });

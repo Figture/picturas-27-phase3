@@ -180,7 +180,10 @@ def validate_tools(tools: list) -> None:
                     raise InvalidAudio("Audio extraction must appear once, at the end of the pipeline")
                 if last_remove_idx is not None and last_remove_idx < idx:
                     raise InvalidAudio("Audio extraction cannot run after audio removal")
-        elif procedure not in SUPPORTED | {"subtitles", "extract_frames", "compress", "audio"}:
+        elif procedure == "video_text":
+            from text_overlay import validate_params as validate_video_text_params
+            validate_video_text_params(tool.get("params") or {})
+        elif procedure not in SUPPORTED | {"subtitles", "extract_frames", "compress", "audio", "video_text"}:
             raise UnsupportedEffect(
                 f"Effect '{procedure}' is not available for video"
             )
@@ -335,7 +338,7 @@ def process_video(input_path: str, output_path: str, tools: list,
             return extract_frames(edited, output_path, info, tools[-1].get("params", {}),
                                   lambda pct: progress_cb(70 + int(pct * 0.3)) if progress_cb else None,
                                   preview=preview)
-    if not any(t.get("procedure") in {"subtitles", "compress", "audio"} for t in tools):
+    if not any(t.get("procedure") in {"subtitles", "compress", "audio", "video_text"} for t in tools):
         return _process_video(input_path, output_path, tools, progress_cb, preview)
 
     if len(tools) == 1 and tools[0].get("procedure") == "compress":
@@ -352,10 +355,17 @@ def process_video(input_path: str, output_path: str, tools: list,
             progress_cb=progress_cb, preview=preview, preview_seconds=PREVIEW_SECONDS,
         )
 
+    if len(tools) == 1 and tools[0].get("procedure") == "video_text":
+        from text_overlay import apply_text_overlay
+        return apply_text_overlay(
+            input_path, output_path, tools[0].get("params") or {},
+            progress_cb=progress_cb, preview=preview, preview_seconds=PREVIEW_SECONDS,
+        )
+
     stages, pending = [], []
     for tool in tools:
         proc_name = tool.get("procedure")
-        if proc_name in {"subtitles", "compress", "audio"}:
+        if proc_name in {"subtitles", "compress", "audio", "video_text"}:
             # Normalize the first input to MP4/H.264 even when captioning is a no-op.
             if proc_name == "subtitles" and (pending or not stages):
                 stages.append(("effects", pending))
@@ -376,8 +386,9 @@ def process_video(input_path: str, output_path: str, tools: list,
     # This deliberately trades more recognition work for correct downstream cuts.
     preview_stage = max(
         (index for index, (kind, stage) in enumerate(stages)
-         if kind == "effects" and any(
-             tool.get("procedure") in {"trim", "speed"} for tool in stage)),
+         if kind == "video_text"
+         or (kind == "effects" and any(
+             tool.get("procedure") in {"trim", "speed"} for tool in stage))),
         default=0,
     )
 
@@ -385,6 +396,7 @@ def process_video(input_path: str, output_path: str, tools: list,
     target.parent.mkdir(parents=True, exist_ok=True)
     compression_meta = None
     audio_meta = None
+    text_overlay_meta = None
     with tempfile.TemporaryDirectory(prefix="captions-", dir=target.parent) as work:
         current = input_path
         for index, (kind, stage) in enumerate(stages):
@@ -434,6 +446,15 @@ def process_video(input_path: str, output_path: str, tools: list,
                         progress_cb(100)
                     return aud_info
                 audio_meta = aud_info.get("audio")
+            elif kind == "video_text":
+                from text_overlay import apply_text_overlay
+                text_info = apply_text_overlay(
+                    current, next_path, stage.get("params") or {},
+                    progress_cb=progress,
+                    preview=preview and index == preview_stage,
+                    preview_seconds=PREVIEW_SECONDS,
+                )
+                text_overlay_meta = text_info.get("text_overlay")
             else:
                 _process_video(current, next_path, stage, progress,
                                preview=preview and index == preview_stage)
@@ -444,6 +465,8 @@ def process_video(input_path: str, output_path: str, tools: list,
             result["compression"] = compression_meta
         if audio_meta is not None:
             result["audio"] = audio_meta
+        if text_overlay_meta is not None:
+            result["text_overlay"] = text_overlay_meta
         os.replace(current, target)
     if progress_cb:
         progress_cb(100)

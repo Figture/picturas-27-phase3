@@ -92,6 +92,25 @@ export interface AudioToolParams {
   audioEndSeconds?: number;
 }
 
+export type VideoTextMode = "hardcode" | "softsub";
+
+export interface VideoTextBlock {
+  text: string;
+  start: number;
+  end: number;
+  color?: string;
+  size?: number;
+  x?: number;
+  y?: number;
+  font?: string;
+  bold?: boolean;
+}
+
+export interface VideoTextToolParams {
+  mode: VideoTextMode;
+  blocks: VideoTextBlock[];
+}
+
 export interface ExtractFramesParams {
   mode: "count" | "interval";
   count: number;
@@ -113,6 +132,7 @@ export type ToolParams =
   | ExpandAiParams
   | CompressToolParams
   | AudioToolParams
+  | VideoTextToolParams
   | ExtractFramesParams
   | object;
 
@@ -139,5 +159,6 @@ export type ToolNames =
   | "subtitles"
   | "compress"
   | "audio"
+  | "video_text"
   | "extract_frames"
   | "project";
